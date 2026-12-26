@@ -1,0 +1,268 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Authentication helpers
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn()
+        && exists(
+          /databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)
+        );
+    }
+
+    function isRoomAdmin(roomId) {
+      return isSignedIn()
+        && get(
+          /databases/$(database)/documents/rooms/$(roomId)
+        ).data.adminId == request.auth.uid;
+    }
+
+    // Users / Profiles
+
+    match /users/{userId} {
+
+      allow read: if isSignedIn()
+                  && request.auth.uid == userId;
+
+      allow create: if isSignedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.uid == userId
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.name is string
+                    && request.resource.data.keys().hasOnly([
+                      'uid',
+                      'name',
+                      'email',
+                      'profileImage',
+                      'photoUrl',
+                      'bio',
+                      'createdAt',
+                      'lastActive',
+                      'updatedAt'
+                    ]);
+
+      allow update: if isSignedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.uid == resource.data.uid
+                    && request.resource.data.email == resource.data.email
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys().hasOnly([
+                         'name',
+                         'photoUrl',
+                         'profileImage',
+                         'bio',
+                         'lastActive',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if false;
+
+      // User room memberships
+
+      match /roomMemberships/{roomId} {
+        allow read, create, update, delete: if isSignedIn()
+                                            && request.auth.uid == userId;
+      }
+
+      // User weight & PR logs
+
+      match /weightLogs/{logId} {
+        allow read, create, update, delete: if isSignedIn()
+                                            && request.auth.uid == userId;
+      }
+
+      // User nutrition profile (Bulk / Cut / Maintain)
+
+      match /nutrition/{docId} {
+        allow read, create, update, delete: if isSignedIn()
+                                            && request.auth.uid == userId;
+      }
+
+      // User daily meal logs
+
+      match /nutritionLogs/{dayKey}/meals/{mealId} {
+        allow read, create, update, delete: if isSignedIn()
+                                            && request.auth.uid == userId;
+      }
+    }
+
+    // Invite Codes
+
+    match /inviteCodes/{code} {
+
+      allow get: if isSignedIn();
+
+      allow create: if isSignedIn()
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.roomId is string
+                    && getAfter(
+                      /databases/$(database)/documents/rooms/$(request.resource.data.roomId)
+                    ).data.adminId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // Rooms
+
+    match /rooms/{roomId} {
+
+      allow create: if isSignedIn()
+                    && request.resource.data.adminId == request.auth.uid;
+
+      allow get: if isRoomMember(roomId);
+
+      // Update member count only when a valid member joins
+
+      allow update: if isSignedIn()
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys().hasOnly(['memberCount'])
+                    && request.resource.data.memberCount
+                       == resource.data.memberCount + 1
+                    && getAfter(
+                      /databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)
+                    ).data.status == 'active'
+                    && getAfter(
+                      /databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)
+                    ).data.role == 'member'
+                    && getAfter(
+                      /databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)
+                    ).data.inviteCode is string
+                    && get(
+                      /databases/$(database)/documents/inviteCodes/$(getAfter(
+                        /databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid)
+                      ).data.inviteCode)
+                    ).data.roomId == roomId;
+
+      // Room Members
+
+      match /members/{memberId} {
+
+        allow create: if isSignedIn()
+                      && request.auth.uid == memberId
+                      && (
+                        (
+                          request.resource.data.role == 'admin'
+                          && request.resource.data.status == 'active'
+                          && getAfter(
+                            /databases/$(database)/documents/rooms/$(roomId)
+                          ).data.adminId == request.auth.uid
+                        )
+                        ||
+                        (
+                          request.resource.data.role == 'member'
+                          && request.resource.data.status == 'active'
+                          && request.resource.data.inviteCode is string
+                          && exists(
+                            /databases/$(database)/documents/inviteCodes/$(request.resource.data.inviteCode)
+                          )
+                          && get(
+                            /databases/$(database)/documents/inviteCodes/$(request.resource.data.inviteCode)
+                          ).data.roomId == roomId
+                        )
+                      );
+
+        allow get: if isSignedIn()
+                   && request.auth.uid == memberId;
+
+        allow update, delete: if false;
+      }
+
+      // Room Chat Messages
+
+      match /messages/{messageId} {
+
+        allow read: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId)
+          && request.resource.data.keys().hasOnly([
+            'senderId',
+            'senderName',
+            'senderPhotoUrl',
+            'text',
+            'type',
+            'reactions',
+            'deliveredBy',
+            'readBy',
+            'createdAt'
+          ])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() <= 60
+          && request.resource.data.senderPhotoUrl is string
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time;
+
+        // Allow room members to add emoji reactions and delivery/read receipts
+        allow update: if isRoomMember(roomId)
+          && request.resource.data.diff(resource.data)
+             .affectedKeys().hasOnly(['reactions', 'deliveredBy', 'readBy']);
+
+        allow delete: if false;
+      }
+
+      // Shared Workout Proposals
+
+      match /workoutProposals/{proposalId} {
+
+        allow create: if isRoomMember(roomId)
+                      && request.resource.data.createdBy == request.auth.uid
+                      && (
+                        request.resource.data.status == 'pending'
+                        ||
+                        (
+                          request.resource.data.status == 'approved'
+                          && isRoomAdmin(roomId)
+                        )
+                      );
+
+        allow read: if isRoomMember(roomId);
+
+        allow update: if isRoomAdmin(roomId)
+                      && resource.data.status == 'pending'
+                      && request.resource.data.status in [
+                        'approved',
+                        'rejected'
+                      ]
+                      && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly([
+                           'status',
+                           'reviewedBy',
+                           'reviewedAt'
+                         ])
+                      && request.resource.data.reviewedBy == request.auth.uid
+                      && request.resource.data.reviewedAt is timestamp;
+
+        allow delete: if isRoomAdmin(roomId);
+      }
+
+      // Personal Workout Schedules
+
+      match /personalWorkouts/{userId} {
+
+        allow read: if isRoomMember(roomId)
+                    && request.auth.uid == userId;
+
+        allow create: if isRoomMember(roomId)
+                      && request.auth.uid == userId
+                      && request.resource.data.userId == request.auth.uid;
+
+        allow update: if isRoomMember(roomId)
+                      && request.auth.uid == userId
+                      && resource.data.userId == request.auth.uid
+                      && request.resource.data.userId == request.auth.uid;
+
+        allow delete: if isRoomMember(roomId)
+                      && request.auth.uid == userId;
+      }
+    }
+  }
+}

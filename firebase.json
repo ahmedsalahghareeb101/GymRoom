@@ -1,0 +1,25 @@
+
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "gymroom-f5968",
+          "appId": "1:778675923439:android:83e52b008b74d5c9d52e1a",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "gymroom-f5968",
+          "configurations": {
+            "android": "1:778675923439:android:83e52b008b74d5c9d52e1a"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "778675923439",
+    "project_id": "gymroom-f5968",
+    "storage_bucket": "gymroom-f5968.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:778675923439:android:83e52b008b74d5c9d52e1a",
+        "android_client_info": {
+          "package_name": "com.example.gymroom"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDaYrBSCUAWa3qshwPKZ-acPKpdP3SyyWE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
